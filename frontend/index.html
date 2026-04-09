@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Smart Pill Dispenser IoT Dashboard — ESP32-based automated medication dispenser for elderly care with real-time monitoring." />
+  <title>Smart Pill Dispenser | IoT Dashboard</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💊</text></svg>" />
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <!-- Socket.IO -->
+  <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════
+     HEADER
+     ═══════════════════════════════════════════════════════════ -->
+<header class="header">
+  <div class="header-brand">
+    <div class="header-logo">💊</div>
+    <div>
+      <div class="header-title">Smart Pill Dispenser</div>
+      <div class="header-subtitle">ESP32 IoT System · Elderly Care Platform</div>
+    </div>
+  </div>
+
+  <div class="header-status">
+    <!-- Multi-Tenant Patient Selector -->
+    <div id="patientSelector" style="display:none; align-items:center; gap:10px; background:rgba(15,24,40,0.8); padding:7px 16px; border-radius:50px; border:1px solid rgba(255,255,255,0.08); backdrop-filter:blur(12px);">
+      <i class="fa-solid fa-user-injured" style="color:var(--cyan); font-size:0.85rem;"></i>
+      <select id="patientDropdown" onchange="switchPatient(this.value)" style="background:transparent; border:none; color:var(--text-primary); font-weight:700; font-family:'Space Grotesk',sans-serif; outline:none; cursor:pointer; font-size:0.85rem;">
+      </select>
+      <button onclick="logout()" style="background:none; border:none; color:var(--red); font-size:0.85rem; cursor:pointer; margin-left:4px; padding:2px; transition:opacity 0.2s;" title="Logout"><i class="fa-solid fa-right-from-bracket"></i></button>
+    </div>
+
+    <!-- Fast Clock Demo Mode -->
+    <button class="fast-clock-btn" id="fastClockBtn" onclick="toggleFastClock()">
+      <i class="fa-solid fa-rocket"></i>
+      <span>Demo Mode</span>
+    </button>
+
+    <!-- WiFi Signal -->
+    <div class="wifi-signal" id="wifiSignal" title="Wi-Fi RSSI">
+      <div class="wifi-bar active" id="wb1"></div>
+      <div class="wifi-bar active" id="wb2"></div>
+      <div class="wifi-bar active" id="wb3"></div>
+      <div class="wifi-bar"        id="wb4"></div>
+    </div>
+
+    <!-- IoT Connection Status -->
+    <div class="status-badge" id="connectionStatus">
+      <span class="status-dot"></span>
+      <span>IoT Live</span>
+    </div>
+
+    <!-- Simulation Clock -->
+    <div class="header-time" id="headerSimTime">--:--:--</div>
+  </div>
+</header>
+
+<!-- ═══════════════════════════════════════════════════════════
+     NAV TABS
+     ═══════════════════════════════════════════════════════════ -->
+<nav class="nav-tabs">
+  <div class="nav-tab active" id="tab-dashboard" onclick="switchTab('dashboard')">
+    <i class="fa-solid fa-gauge-high tab-icon"></i>
+    <span class="tab-label">Dashboard</span>
+  </div>
+  <div class="nav-tab" id="tab-schedule" onclick="switchTab('schedule')">
+    <i class="fa-solid fa-calendar-check tab-icon"></i>
+    <span class="tab-label">Schedule</span>
+  </div>
+  <div class="nav-tab" id="tab-analytics" onclick="switchTab('analytics')">
+    <i class="fa-solid fa-chart-line tab-icon"></i>
+    <span class="tab-label">Analytics</span>
+  </div>
+  <div class="nav-tab" id="tab-logs" onclick="switchTab('logs')">
+    <i class="fa-solid fa-list-check tab-icon"></i>
+    <span class="tab-label">Dose Logs</span>
+  </div>
+</nav>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     MAIN CONTENT
+     ═══════════════════════════════════════════════════════════ -->
+<div class="main-content" style="margin-top:136px;">
+
+  <!-- ─────────────────────────────────────────────────────────
+       PAGE 1: DASHBOARD
+       ───────────────────────────────────────────────────────── -->
+  <div class="page active" id="page-dashboard">
+
+    <!-- IO Strip -->
+    <div class="io-strip">
+      <div class="io-chip">
+        <div class="dot" style="background:#00ffa3;box-shadow:0 0 6px #00ffa3"></div>
+        <span>Uptime:</span><span class="val" id="ioUptime">0s</span>
+      </div>
+      <div class="io-chip">
+        <div class="dot" style="background:#00e5ff;box-shadow:0 0 6px #00e5ff"></div>
+        <span>Sim Time:</span><span class="val" id="ioSimTime">--:--</span>
+      </div>
+      <div class="io-chip">
+        <div class="dot" style="background:#a855f7;box-shadow:0 0 6px #a855f7"></div>
+        <span>Status:</span><span class="val" id="ioStatus">idle</span>
+      </div>
+      <div class="io-chip">
+        <div class="dot" style="background:#fbbf24;box-shadow:0 0 6px #fbbf24"></div>
+        <span>Pills:</span><span class="val" id="ioPills">--</span>
+      </div>
+      <div class="io-chip">
+        <div class="dot" style="background:#f472b6;box-shadow:0 0 6px #f472b6"></div>
+        <span>Wi-Fi RSSI:</span><span class="val" id="ioRSSI">-- dBm</span>
+      </div>
+    </div>
+
+    <div class="dashboard-grid">
+
+      <!-- Left: Sensor + Actuator Section -->
+      <div>
+        <!-- Sensor Grid Header -->
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+          <div style="width:3px;height:20px;background:linear-gradient(180deg,var(--cyan),var(--purple));border-radius:2px;"></div>
+          <h2 style="font-size:0.75rem;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;color:var(--text-muted);font-family:'JetBrains Mono',monospace;">
+            <i class="fa-solid fa-microchip" style="margin-right:8px;color:var(--cyan)"></i>
+            Sensor Telemetry · GPIO Simulation
+          </h2>
+        </div>
+
+        <div class="sensor-grid" style="margin-bottom:24px;">
+
+          <!-- HX711 Weight -->
+          <div class="sensor-card cyan" id="sc-weight">
+            <div class="sensor-header">
+              <div class="sensor-icon cyan"><i class="fa-solid fa-weight-scale"></i></div>
+              <div class="sensor-status-dot" id="sd-weight"></div>
+            </div>
+            <div class="sensor-label">HX711 · GPIO 4/5</div>
+            <div class="sensor-value" id="sv-weight">150.0</div>
+            <div class="sensor-unit">g — Load Cell</div>
+            <div class="sensor-sub">
+              <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
+                <span>Pills remaining</span>
+                <span id="sv-pillcount" style="color:var(--cyan);font-weight:800;font-family:'JetBrains Mono',monospace;">10</span>
+              </div>
+              <div class="pill-bar">
+                <div class="pill-bar-fill" id="pillBarFill" style="width:100%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- DS3231 RTC -->
+          <div class="sensor-card purple" id="sc-rtc">
+            <div class="sensor-header">
+              <div class="sensor-icon purple"><i class="fa-solid fa-clock"></i></div>
+              <div class="sensor-status-dot" id="sd-rtc"></div>
+            </div>
+            <div class="sensor-label">DS3231 · I²C GPIO 21/22</div>
+            <div class="sensor-value" id="sv-rtc" style="font-size:1.5rem">08:00:00</div>
+            <div class="sensor-unit">RTC Simulation Time</div>
+            <div class="sensor-sub" style="display:flex;align-items:center;gap:8px;">
+              <span id="sv-rtcdate" style="color:var(--text-secondary);font-size:0.78rem">--</span>
+              <span id="rtcFastBadge" style="display:none;font-size:0.65rem;color:var(--purple);border:1px solid var(--purple);border-radius:50px;padding:2px 8px;font-weight:700;">⚡ FAST</span>
+            </div>
+          </div>
+
+          <!-- DHT11 Temperature -->
+          <div class="sensor-card green" id="sc-temp">
+            <div class="sensor-header">
+              <div class="sensor-icon green"><i class="fa-solid fa-temperature-half"></i></div>
+              <div class="sensor-status-dot" id="sd-temp"></div>
+            </div>
+            <div class="sensor-label">DHT11 · GPIO 15</div>
+            <div class="sensor-value" id="sv-temp">24.5</div>
+            <div class="sensor-unit">°C — Temperature</div>
+            <div class="sensor-sub">
+              Humidity: <span id="sv-hum" style="color:var(--green);font-weight:700;font-family:'JetBrains Mono',monospace;">58%</span>
+            </div>
+          </div>
+
+          <!-- IR Obstacle -->
+          <div class="sensor-card amber" id="sc-ir">
+            <div class="sensor-header">
+              <div class="sensor-icon amber"><i class="fa-solid fa-eye"></i></div>
+              <div class="sensor-status-dot off" id="sd-ir"></div>
+            </div>
+            <div class="sensor-label">IR Obstacle · GPIO 18</div>
+            <div class="sensor-value" id="sv-ir" style="font-size:1.3rem">HIGH</div>
+            <div class="sensor-unit">OUT Pin State</div>
+            <div class="sensor-sub">
+              <div id="ir-status-text" style="color:var(--text-muted)">No pill detected</div>
+            </div>
+          </div>
+
+          <!-- TTP223 Touch -->
+          <div class="sensor-card pink" id="sc-touch">
+            <div class="sensor-header">
+              <div class="sensor-icon pink"><i class="fa-solid fa-hand-pointer"></i></div>
+              <div class="sensor-status-dot off" id="sd-touch"></div>
+            </div>
+            <div class="sensor-label">TTP223 · GPIO 13</div>
+            <div class="sensor-value" id="sv-touch" style="font-size:1.3rem">LOW</div>
+            <div class="sensor-unit">Capacitive Touch</div>
+            <div class="sensor-sub">
+              <div id="touch-status-text" style="color:var(--text-muted)">Not touched</div>
+            </div>
+          </div>
+
+          <!-- Reed Switch -->
+          <div class="sensor-card red" id="sc-reed">
+            <div class="sensor-header">
+              <div class="sensor-icon red"><i class="fa-solid fa-lock"></i></div>
+              <div class="sensor-status-dot" id="sd-reed"></div>
+            </div>
+            <div class="sensor-label">Reed Switch · GPIO 19</div>
+            <div class="sensor-value" id="sv-reed" style="font-size:1.3rem">CLOSED</div>
+            <div class="sensor-unit">Lid / Magnetic Contact</div>
+            <div class="sensor-sub" style="display:flex;align-items:center;justify-content:space-between;">
+              <span id="reed-status-text" style="color:var(--green)">Lid secured</span>
+              <label class="toggle-switch" title="Toggle Lid">
+                <input type="checkbox" id="lidToggle" onchange="toggleLid(this.checked)" />
+                <div class="toggle-track"></div>
+                <div class="toggle-thumb"></div>
+              </label>
+            </div>
+          </div>
+
+        </div><!-- /sensor-grid -->
+
+        <!-- Actuator Row Header -->
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+          <div style="width:3px;height:20px;background:linear-gradient(180deg,var(--amber),var(--red));border-radius:2px;"></div>
+          <h2 style="font-size:0.75rem;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;color:var(--text-muted);font-family:'JetBrains Mono',monospace;">
+            <i class="fa-solid fa-bolt" style="margin-right:8px;color:var(--amber)"></i>
+            Actuator Outputs · GPIO Simulation
+          </h2>
+        </div>
+
+        <div class="actuator-row" style="margin-bottom:24px;">
+
+          <!-- Servo -->
+          <div class="actuator-block" id="ab-servo">
+            <div class="servo-gauge">
+              <div class="servo-gauge-arc"></div>
+              <div class="servo-gauge-needle" id="servoNeedle"></div>
+            </div>
+            <div class="actuator-block-name">SG90 Servo · GPIO 23</div>
+            <div class="actuator-block-value" id="ab-servo-val">0°  CLOSED</div>
+          </div>
+
+          <!-- Buzzer -->
+          <div class="actuator-block" id="ab-buzzer">
+            <div class="buzzer-visual">
+              <div class="buzzer-wave" id="bw1"></div>
+              <div class="buzzer-wave" id="bw2"></div>
+              <div class="buzzer-wave" id="bw3"></div>
+              <div class="buzzer-icon-inner">🔔</div>
+            </div>
+            <div class="actuator-block-name">Piezo Buzzer · GPIO 25</div>
+            <div class="actuator-block-value" id="ab-buzzer-val">Inactive</div>
+          </div>
+
+          <!-- LED -->
+          <div class="actuator-block" id="ab-led">
+            <div class="led-indicator off" id="ledIndicator"></div>
+            <div class="actuator-block-name">LED · GPIO 26</div>
+            <div class="actuator-block-value" id="ab-led-val">OFF</div>
+          </div>
+
+          <!-- LCD -->
+          <div class="actuator-block lcd-on" id="ab-lcd">
+            <span class="actuator-big-icon">🖥️</span>
+            <div class="actuator-block-name">LCD 16×2 · I²C GPIO 21/22</div>
+            <div class="actuator-block-value active" id="ab-lcd-val">System Ready</div>
+          </div>
+
+        </div><!-- /actuator-row -->
+
+        <!-- Architecture Card -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">
+              <div class="icon" style="background:rgba(0,229,255,0.1);color:var(--cyan)"><i class="fa-solid fa-network-wired"></i></div>
+              IoT Architecture Pipeline
+            </div>
+            <span style="font-size:0.72rem;color:var(--text-muted);font-family:'JetBrains Mono',monospace;">5-Layer Stack</span>
+          </div>
+          <div class="arch-flow">
+            <div class="arch-node">
+              <div class="arch-icon">🌡️</div>
+              <div class="arch-label">Perception</div>
+              <div class="arch-sub">6 Sensors</div>
+            </div>
+            <div class="arch-arrow">→</div>
+            <div class="arch-node">
+              <div class="arch-icon">💻</div>
+              <div class="arch-label">Processing</div>
+              <div class="arch-sub">ESP32 Edge</div>
+            </div>
+            <div class="arch-arrow">→</div>
+            <div class="arch-node">
+              <div class="arch-icon">📡</div>
+              <div class="arch-label">Network</div>
+              <div class="arch-sub">Wi-Fi / MQTT</div>
+            </div>
+            <div class="arch-arrow">→</div>
+            <div class="arch-node">
+              <div class="arch-icon">☁️</div>
+              <div class="arch-label">Cloud</div>
+              <div class="arch-sub">Firebase</div>
+            </div>
+            <div class="arch-arrow">→</div>
+            <div class="arch-node">
+              <div class="arch-icon">📱</div>
+              <div class="arch-label">Application</div>
+              <div class="arch-sub">Caregiver App</div>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /left column -->
+
+      <!-- Right: Dispenser Panel -->
+      <div class="dispenser-panel">
+        <div class="dispenser-title">
+          <i class="fa-solid fa-pills" style="color:var(--cyan);margin-right:8px"></i>
+          ESP32 Dispenser Unit
+        </div>
+
+        <!-- System Status -->
+        <div class="system-status-bar idle" id="sysStatusBar">
+          <div class="sys-status-icon" id="sysStatusIcon">🟢</div>
+          <div>
+            <div class="sys-status-text" id="sysStatusText">System Idle</div>
+            <div class="sys-status-sub" id="sysStatusSub">Awaiting next scheduled dose</div>
+          </div>
+        </div>
+
+        <div class="dispenser-svg-wrap" style="display: flex; justify-content: center;">
+          <canvas id="dispenser-canvas" width="560" height="360"></canvas>
+        </div>
+
+        <!-- LCD Screen -->
+        <div class="lcd-screen">
+          <div id="lcdLine1">System Ready</div>
+          <div id="lcdLine2">ESP32 Dispenser</div>
+        </div>
+
+        <!-- Control Buttons -->
+        <div class="control-buttons">
+          <button class="touch-btn" id="touchBtn" onclick="sendTouch()" title="Simulate TTP223 Touch">
+            <i class="fa-solid fa-hand-pointer"></i>
+            TTP223 — Confirm Pill Taken
+          </button>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <button class="btn btn-ghost" onclick="openRefillModal()">
+              <i class="fa-solid fa-plus"></i> Refill Pills
+            </button>
+            <button class="btn btn-ghost" onclick="switchTab('schedule')">
+              <i class="fa-solid fa-calendar"></i> Schedule
+            </button>
+          </div>
+        </div>
+
+        <!-- Next Dose Info -->
+        <div style="background:linear-gradient(135deg,rgba(0,229,255,0.05),rgba(168,85,247,0.05));border:1px solid var(--border);border-radius:var(--r-lg);padding:16px 18px;">
+          <div style="font-size:0.68rem;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:10px;font-family:'JetBrains Mono',monospace;">
+            <i class="fa-solid fa-clock" style="margin-right:6px;color:var(--cyan)"></i>
+            Next Scheduled Dose
+          </div>
+          <div id="nextDoseInfo" style="font-size:0.9rem;color:var(--text-secondary)">Loading...</div>
+        </div>
+
+      </div><!-- /dispenser-panel -->
+
+    </div><!-- /dashboard-grid -->
+  </div><!-- /page-dashboard -->
+
+
+  <!-- ─────────────────────────────────────────────────────────
+       PAGE 2: SCHEDULE
+       ───────────────────────────────────────────────────────── -->
+  <div class="page" id="page-schedule">
+    <div class="page-header">
+      <h1 class="page-h1">
+        <i class="fa-solid fa-calendar-check"></i>
+        Medication Schedule
+      </h1>
+      <div class="page-subtitle">DS3231 RTC-driven · Up to 4 dose times per day</div>
+    </div>
+
+    <div class="schedule-layout">
+      <!-- Schedule List -->
+      <div>
+        <div class="schedule-list" id="scheduleList">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+      <!-- Add Form -->
+      <div class="add-form-card">
+        <div class="form-title">
+          <i class="fa-solid fa-plus-circle" style="color:var(--cyan)"></i>
+          Add Medicine
+        </div>
+        <form onsubmit="submitScheduleForm(event)" id="scheduleForm">
+          <div class="form-group">
+            <label class="form-label">Medicine Name &amp; Dose</label>
+            <input class="form-input" id="fMedName" type="text" placeholder="e.g. Metformin 500mg" required />
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Hour (0–23)</label>
+              <input class="form-input" id="fHour" type="number" min="0" max="23" placeholder="8" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Minute</label>
+              <input class="form-input" id="fMinute" type="number" min="0" max="59" placeholder="0" required />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Indicator Color</label>
+            <div class="color-picker-row" id="colorPicker">
+              <div class="color-dot selected" style="background:#00e5ff"  onclick="selectColor('#00e5ff', this)"></div>
+              <div class="color-dot"          style="background:#a855f7"  onclick="selectColor('#a855f7', this)"></div>
+              <div class="color-dot"          style="background:#00ffa3"  onclick="selectColor('#00ffa3', this)"></div>
+              <div class="color-dot"          style="background:#fbbf24"  onclick="selectColor('#fbbf24', this)"></div>
+              <div class="color-dot"          style="background:#ff3d5a"  onclick="selectColor('#ff3d5a', this)"></div>
+              <div class="color-dot"          style="background:#f472b6"  onclick="selectColor('#f472b6', this)"></div>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;margin-top:4px;">
+            <i class="fa-solid fa-plus"></i> Add to Schedule
+          </button>
+        </form>
+      </div>
+    </div>
+  </div><!-- /page-schedule -->
+
+
+  <!-- ─────────────────────────────────────────────────────────
+       PAGE 3: ANALYTICS
+       ───────────────────────────────────────────────────────── -->
+  <div class="page" id="page-analytics">
+    <div class="page-header">
+      <h1 class="page-h1">
+        <i class="fa-solid fa-chart-line"></i>
+        Sensor Analytics
+      </h1>
+      <div class="page-subtitle">Real-time data stream · Last 60 readings</div>
+    </div>
+
+    <!-- Stats Row -->
+    <div class="stats-row" id="statsRow">
+      <div class="stat-card">
+        <div class="stat-value" id="statTotal">0</div>
+        <div class="stat-label">Total Doses Scheduled</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statTaken">0</div>
+        <div class="stat-label">Doses Taken</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statMissed">0</div>
+        <div class="stat-label">Doses Missed</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statAdherence">--%</div>
+        <div class="stat-label">Adherence Rate</div>
+      </div>
+    </div>
+
+    <div class="analytics-grid">
+      <!-- Temperature Chart -->
+      <div class="analytics-card">
+        <div class="card-header">
+          <div class="card-title">
+            <div class="icon" style="background:rgba(0,255,163,0.1);color:var(--green)"><i class="fa-solid fa-temperature-half"></i></div>
+            Temperature (DHT11)
+          </div>
+          <span style="font-size:0.72rem;color:var(--text-muted);font-family:'JetBrains Mono',monospace;">GPIO 15</span>
+        </div>
+        <div class="chart-wrap"><canvas id="tempChart"></canvas></div>
+      </div>
+
+      <!-- Humidity Chart -->
+      <div class="analytics-card">
+        <div class="card-header">
+          <div class="card-title">
+            <div class="icon" style="background:rgba(0,229,255,0.1);color:var(--cyan)"><i class="fa-solid fa-droplet"></i></div>
+            Humidity (DHT11)
+          </div>
+          <span style="font-size:0.72rem;color:var(--text-muted);font-family:'JetBrains Mono',monospace;">GPIO 15</span>
+        </div>
+        <div class="chart-wrap"><canvas id="humChart"></canvas></div>
+      </div>
+
+      <!-- Weight Chart -->
+      <div class="analytics-card">
+        <div class="card-header">
+          <div class="card-title">
+            <div class="icon" style="background:rgba(251,191,36,0.1);color:var(--amber)"><i class="fa-solid fa-weight-scale"></i></div>
+            Pill Weight (HX711 Load Cell)
+          </div>
+          <span style="font-size:0.72rem;color:var(--text-muted);font-family:'JetBrains Mono',monospace;">GPIO 4/5</span>
+        </div>
+        <div class="chart-wrap"><canvas id="weightChart"></canvas></div>
+      </div>
+
+      <!-- Pin Map -->
+      <div class="analytics-card">
+        <div class="card-header">
+          <div class="card-title">
+            <div class="icon" style="background:rgba(168,85,247,0.1);color:var(--purple)"><i class="fa-solid fa-microchip"></i></div>
+            ESP32 GPIO Pin Map
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div id="pinMapTable"></div>
+        </div>
+      </div>
+
+    </div>
+  </div><!-- /page-analytics -->
+
+
+  <!-- ─────────────────────────────────────────────────────────
+       PAGE 4: DOSE LOGS
+       ───────────────────────────────────────────────────────── -->
+  <div class="page" id="page-logs">
+    <div class="page-header">
+      <h1 class="page-h1">
+        <i class="fa-solid fa-list-check"></i>
+        Dose Event Logs
+      </h1>
+      <button class="btn btn-ghost" style="padding:9px 18px;font-size:0.82rem;" onclick="clearLogs()">
+        <i class="fa-solid fa-trash"></i> Clear Logs
+      </button>
+    </div>
+
+    <div class="log-table-wrap">
+      <div class="log-scroll">
+        <table class="log-table" id="logTable">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Medicine</th>
+              <th>Sim Time</th>
+              <th>Timestamp</th>
+              <th>Temp / Hum</th>
+              <th>Acknowledged</th>
+            </tr>
+          </thead>
+          <tbody id="logTableBody">
+            <tr>
+              <td colspan="6">
+                <div class="empty-state">
+                  <div class="empty-state-icon">📋</div>
+                  <div class="empty-state-text">No dose events yet. Dose events will appear here.</div>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div><!-- /page-logs -->
+
+</div><!-- /main-content -->
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     REFILL MODAL
+     ═══════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="refillModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title">💊 Refill Pills</div>
+      <button class="modal-close" onclick="closeRefillModal()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Number of Pills to Load</label>
+      <input class="form-input" id="refillCount" type="number" min="1" max="30" value="10" />
+    </div>
+    <div style="display:flex;gap:10px;margin-top:20px;">
+      <button class="btn btn-ghost" style="flex:1" onclick="closeRefillModal()">Cancel</button>
+      <button class="btn btn-success" style="flex:2" onclick="submitRefill()">
+        <i class="fa-solid fa-pills"></i> Load Pills
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Medicine Modal -->
+<div class="modal-overlay" id="editModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title">✏️ Edit Medicine</div>
+      <button class="modal-close" onclick="closeEditModal()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <form onsubmit="submitEditForm(event)">
+      <input type="hidden" id="editId" />
+      <div class="form-group">
+        <label class="form-label">Medicine Name</label>
+        <input class="form-input" id="editMedName" type="text" required />
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Hour (0–23)</label>
+          <input class="form-input" id="editHour" type="number" min="0" max="23" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Minute</label>
+          <input class="form-input" id="editMinute" type="number" min="0" max="59" required />
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:20px;">
+        <button type="button" class="btn btn-ghost" style="flex:1" onclick="closeEditModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary" style="flex:2">
+          <i class="fa-solid fa-save"></i> Save Changes
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Scripts -->
+<script src="js/charts.js"></script>
+<script src="js/simulation.js"></script>
+<script src="js/app.js"></script>
+
+</body>
+</html>
