@@ -189,10 +189,10 @@ function buildPinMap() {
   if (!el) return;
 
   el.innerHTML = pins.map(p => `
-    <div style="display:flex;align-items:center;gap:12px;padding:7px 10px;border-radius:8px;background:rgba(255,255,255,0.03);margin-bottom:4px;">
-      <div style="font-family:'JetBrains Mono',monospace;font-size:0.75rem;font-weight:700;color:${p.color};min-width:80px;">${p.gpio}</div>
-      <div style="flex:1;font-size:0.8rem;color:var(--text-primary);">${p.component}</div>
-      <div style="font-size:0.72rem;color:var(--text-muted);background:rgba(255,255,255,0.05);padding:2px 8px;border-radius:4px;">${p.role}</div>
+    <div class="pin-row">
+      <div class="pin-num" style="color:${p.color};background:${p.color}15">${p.gpio}</div>
+      <div class="pin-name">${p.component}</div>
+      <div class="pin-type">${p.role}</div>
     </div>
   `).join('');
 }

@@ -76,12 +76,20 @@ const DispenserViz = (() => {
 
   function setState(newState) {
     const oldPillCount = state.pillCount;
+    const oldServoAngle = state.servoAngle;
     Object.assign(state, newState);
     
-    if (newState.servoAngle !== undefined) {
-      if (newState.servoAngle > 0) {
-         targetRotation -= (Math.PI * 2) / TOTAL_COMPARTMENTS;
-      }
+    if (newState.servoAngle !== undefined && oldServoAngle !== newState.servoAngle) {
+       if (newState.servoAngle >= 0) {
+         // The dispensing hole is at 90 degrees (6 o'clock bottom).
+         // The center of Slot c (where servoAngle = c*60) inherently rests at (c*60 - 60) degrees.
+         // Therefore, to rotate Slot c to 90 degrees: targetRot = 90 - (servoAngle - 60) = 150 - servoAngle.
+         targetRotation = (150 - newState.servoAngle) * Math.PI / 180;
+       } else {
+         // If servoAngle is -1 (parked), align a divider exactly over the bottom hole
+         // Dividers rest at (c*60 - 90). For c=0, divider is at -90. To move to 90, rotate by 180.
+         targetRotation = Math.PI;
+       }
     }
 
     if (newState.pillCount !== undefined && newState.pillCount !== oldPillCount) {
@@ -220,30 +228,38 @@ const DispenserViz = (() => {
     ctx.rotate(currentRotation);
 
     // Dividers
+    const slotHalfWidth = Math.PI / TOTAL_COMPARTMENTS;
     for (let c = 0; c < TOTAL_COMPARTMENTS; c++) {
       const angle = (c * (Math.PI * 2)) / TOTAL_COMPARTMENTS;
+      
+      // Draw Divider Line
       ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.moveTo(0, 0);
       ctx.lineTo(Math.cos(angle - Math.PI/2)*radius, Math.sin(angle - Math.PI/2)*radius);
       ctx.stroke();
 
+      // Draw Center-aligned content (Labels & Pills)
       ctx.save();
-      ctx.rotate(angle);
-      ctx.fillStyle = 'rgba(255,255,255,0.4)';
+      ctx.rotate(angle + slotHalfWidth); // Move to middle of the slot
+      
+      // Slot Label
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
       ctx.font = 'bold 9px JetBrains Mono'; ctx.textAlign = 'center';
-      ctx.fillText(`SLOT ${c+1}`, 0, -radius + 15);
-      ctx.restore();
+      ctx.fillText(`SLOT ${c+1}`, 0, -radius + 18);
 
+      // Pills in this slot
       const pills = compartmentPills[c] || [];
       pills.forEach(p => {
         ctx.save();
-        ctx.rotate(angle);
+        // The p.theta is relative to the slot center now for easier management
+        // but we'll stick to their individual coordinate logic
         const px = Math.cos(p.theta - Math.PI/2) * p.r;
         const py = Math.sin(p.theta - Math.PI/2) * p.r;
         ctx.translate(px, py); ctx.rotate(p.rot);
         drawRealisticPill(ctx, 0, 0, 14, 6, p.color);
         ctx.restore();
       });
+      ctx.restore();
     }
     ctx.restore();
     
@@ -517,6 +533,51 @@ const DispenserViz = (() => {
     ctx.fillText(label, mx, my - 4);
   }
 
+  function drawRealisticPill(ctx, x, y, w, h, color) {
+    const r = h / 2;
+    ctx.save(); ctx.translate(x, y);
+    
+    // Deeper Drop Shadow
+    ctx.shadowColor = 'rgba(0,0,0,0.8)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 3;
+    
+    // Main Pill Body
+    ctx.beginPath();
+    ctx.arc(-w/2 + r, 0, r, Math.PI/2, -Math.PI/2, true);
+    ctx.arc( w/2 - r, 0, r, -Math.PI/2, Math.PI/2, true);
+    ctx.closePath();
+    
+    // Complex Gradient for 3D look
+    const grad = ctx.createLinearGradient(0, -r, 0, r);
+    grad.addColorStop(0, '#ffffff'); // Top rim highlight
+    grad.addColorStop(0.2, color);  // Main color
+    grad.addColorStop(0.7, color);  // Base color
+    grad.addColorStop(1, '#000000'); // Bottom occlusion shadow
+
+    ctx.fillStyle = grad; ctx.fill();
+    
+    // Clear the shadow for highlights
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+    // Specular Highlight (Shiny top spot)
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(-w/6, -r/2.5, w/4, r/3, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // Center dividing indent (Subtler)
+    ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, -r + 1); ctx.lineTo(0, r - 1); ctx.stroke();
+    
+    // Thin outer rim for definition
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+    
+    ctx.restore();
+  }
+
   function drawAnnotation(sx, sy, ex, ey, text) {
     ctx.strokeStyle = 'rgba(255,255,255,0.6)';
     ctx.lineWidth = 1;
@@ -530,39 +591,6 @@ const DispenserViz = (() => {
     lines.forEach((line, i) => {
       ctx.fillText(line, ex + (ex > sx ? 18 : -18), ey - 5 + (i * 9));
     });
-  }
-
-  function drawRealisticPill(ctx, x, y, w, h, color) {
-    const r = h / 2;
-    ctx.save(); ctx.translate(x, y);
-    
-    // Drop shadow
-    ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 2;
-    
-    ctx.beginPath();
-    ctx.arc(-w/2 + r, 0, r, Math.PI/2, -Math.PI/2, true);
-    ctx.arc( w/2 - r, 0, r, -Math.PI/2, Math.PI/2, true);
-    ctx.closePath();
-    
-    // Gradient reflection curve
-    const grad = ctx.createLinearGradient(0, -r, 0, r*1.5);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.4, color);
-    grad.addColorStop(1, '#020617');
-
-    ctx.fillStyle = grad; ctx.fill();
-    
-    // Highlight
-    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(-w/2+r, -r+1, r-2, Math.PI, 1.5*Math.PI); ctx.stroke();
-
-    // Center dividing indent
-    ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(0, -r + 1); ctx.lineTo(0, r - 1); ctx.stroke();
-    
-    ctx.restore();
   }
 
   function drawLEDComponent(x, y, on, color) {

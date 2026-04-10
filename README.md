@@ -54,7 +54,7 @@ The **Smart Pill Dispenser** is an IoT-based medication management system target
 ### 🩺 Patient Management
 - **Multi-tenant architecture** — independent simulation engine per patient
 - **Login-protected caregiver dashboard** with patient switcher
-- Pre-configured demo patients: *John Doe (Room 201)* and *Mary Smith (Room 305)*
+- Pre-configured demo patients: *Mrs. Swarna (Room 201)* and *Mary Smith (Room 305)*
 
 ### 📅 Medication Scheduling
 - Add, edit, and delete medicines with custom dose times and color tags
@@ -300,6 +300,7 @@ const socket = io('http://localhost:3001', {
 | `init` | Full state object | Sent on first connection |
 | `sensorUpdate` | State object | Periodic sensor tick (~1s) |
 | `actuatorUpdate` | `{ servo, buzzer, led, lcd }` | Actuator state change |
+| `dispensingStart` | `{ doseId, label }` | Dose group dispensing sequence initialized |
 | `dispensing` | `{ medicine, ... }` | Pill dispensing started |
 | `waitingAck` | `{ timeoutSeconds }` | Waiting for patient touch |
 | `pillTaken` | `{ ... }` | Touch confirmed, dose recorded |
@@ -363,7 +364,7 @@ Caregiver logs in → receives patient list → selects patient
                               All events are isolated per patient
 ```
 
-- Patient `1` — John Doe, Room 201
+- Patient `1` — Mrs. Swarna, Room 201
 - Patient `2` — Mary Smith, Room 305
 
 Switch patients using the dropdown in the dashboard header. Each patient has a completely independent simulation engine, schedule, and dose history.

@@ -44,6 +44,9 @@ function bootPatientSimulation(patientId) {
     io.to(patientId).emit('dispensing', data);
     io.to(patientId).emit('toast', { type: 'info', title: '💊 Dispensing', message: `${data.medicine}`, duration: 4000 });
   });
+  sim.on('dispensingStart', (data) => {
+    io.to(patientId).emit('dispensingStart', data);
+  });
   sim.on('waitingAck', (data) => {
     io.to(patientId).emit('waitingAck', data);
     io.to(patientId).emit('toast', { type: 'warning', title: '⏰ Touch to Confirm', message: `Patient needs to take pill.`, duration: data.timeoutSeconds * 1000 });
@@ -67,7 +70,7 @@ function bootPatientSimulation(patientId) {
 }
 
 // Pre-boot default demo patients
-bootPatientSimulation('1'); // John Doe
+bootPatientSimulation('1'); // Mrs. Swarna
 bootPatientSimulation('2'); // Mary Smith
 
 
@@ -106,7 +109,7 @@ app.post('/api/auth/login', (req, res) => {
       success: true,
       token: 'mock-jwt-token-12345',
       patients: [
-        { id: '1', name: 'John Doe', location: 'Room 201' },
+        { id: '1', name: 'Mrs. Swarna', location: 'Room 201' },
         { id: '2', name: 'Mary Smith', location: 'Room 305' }
       ]
     });
@@ -125,47 +128,72 @@ function getPatientContext(req, res, next) {
   next();
 }
 
-app.use('/api', getPatientContext);
+const apiRouter = express.Router();
+apiRouter.use(getPatientContext);
 
-app.get('/api/state', (req, res) => res.json(req.sim.getState()));
-app.get('/api/schedule', (req, res) => res.json(req.sim.schedule));
-app.post('/api/schedule', (req, res) => {
-  const { medicineName, hour, minute, color } = req.body;
-  const dose = req.sim.addSchedule(medicineName, hour, minute, color);
+apiRouter.get('/state', (req, res) => res.json(req.sim.getState()));
+apiRouter.get('/schedule', (req, res) => res.json(req.sim.schedule));
+apiRouter.post('/schedule', (req, res) => {
+  const dose = req.sim.addSchedule(req.body);
   io.to(req.patientId).emit('scheduleUpdate', req.sim.schedule);
   res.status(201).json(dose);
 });
-app.put('/api/schedule/:id', (req, res) => {
+apiRouter.put('/schedule/:id', (req, res) => {
   const updated = req.sim.updateSchedule(req.params.id, req.body);
   if (!updated) return res.status(404).json({ error: 'Schedule not found' });
   io.to(req.patientId).emit('scheduleUpdate', req.sim.schedule);
   res.json(updated);
 });
-app.delete('/api/schedule/:id', (req, res) => {
+apiRouter.delete('/schedule/:id', (req, res) => {
   if (!req.sim.deleteSchedule(req.params.id)) return res.status(404).json({ error: 'Schedule not found' });
   io.to(req.patientId).emit('scheduleUpdate', req.sim.schedule);
   res.json({ success: true });
 });
-app.get('/api/logs', (req, res) => res.json(req.sim.logs));
-app.get('/api/sensors', (req, res) => res.json(req.sim.getState().sensors));
 
-app.post('/api/sim/touch', (req, res) => res.json({ success: req.sim.handleTouch() }));
-app.post('/api/sim/lid', (req, res) => {
+apiRouter.get('/logs', (req, res) => res.json(req.sim.logs));
+apiRouter.get('/sensors', (req, res) => res.json(req.sim.getState().sensors));
+
+apiRouter.put('/inventory/:slot', (req, res) => {
+  const slot = req.params.slot;
+  if (req.sim.inventory[slot]) {
+    req.sim.inventory[slot] = { ...req.sim.inventory[slot], ...req.body };
+    req.sim._recalcWeight();
+    io.to(req.patientId).emit('inventoryUpdate', req.sim.inventory);
+    io.to(req.patientId).emit('toast', { type: 'success', title: 'Slot Saved', message: `Slot ${slot} updated successfully.`, duration: 3000 });
+    res.json(req.sim.inventory[slot]);
+  } else {
+    res.status(404).json({ error: 'Slot not found' });
+  }
+});
+
+apiRouter.post('/sim/touch', (req, res) => res.json({ success: req.sim.handleTouch() }));
+apiRouter.post('/sim/lid', (req, res) => {
   req.sim.handleLidToggle(req.body.open);
   res.json({ state: req.sim.sensors.reedSwitch.state });
 });
-app.post('/api/sim/dispense', (req, res) => res.json({ success: req.sim.manualDispense(req.body.medicineId) }));
-app.post('/api/sim/fastclock', (req, res) => {
+apiRouter.post('/sim/dispense', (req, res) => res.json({ success: req.sim.manualDispense(req.body.medicineId) }));
+apiRouter.post('/sim/fastclock', (req, res) => {
   const state = req.sim.toggleFastClock(req.body.enabled);
   io.to(req.patientId).emit('fastClockChanged', { enabled: state });
   res.json({ fastClock: state });
 });
-app.post('/api/sim/refill', (req, res) => {
+apiRouter.post('/esp32/update', (req, res) => {
+  req.sim.ingestExternalData(req.body);
+  res.json({ 
+    success: true, 
+    mode: 'external',
+    actuators: req.sim.actuators 
+  });
+});
+
+apiRouter.post('/sim/refill', (req, res) => {
   req.sim.sensors.weight.pillCount = parseInt(req.body.count) || 10;
   req.sim.sensors.weight.value = req.sim.sensors.weight.pillCount * req.sim.sensors.weight.pillWeight * 1000;
   io.to(req.patientId).emit('toast', { type: 'success', title: '💊 Refilled', message: 'Loaded pills', duration: 3000 });
   res.json({ pillCount: req.sim.sensors.weight.pillCount });
 });
+
+app.use('/api', apiRouter);
 
 // ─── Start Server ─────────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 3001;

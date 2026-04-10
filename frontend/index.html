@@ -7,6 +7,9 @@
   <title>Smart Pill Dispenser | IoT Dashboard</title>
   <link rel="stylesheet" href="css/style.css" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💊</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <!-- Font Awesome -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
   <!-- Chart.js -->
@@ -54,7 +57,13 @@
     <!-- IoT Connection Status -->
     <div class="status-badge" id="connectionStatus">
       <span class="status-dot"></span>
-      <span>IoT Live</span>
+      <span>IoT Server</span>
+    </div>
+
+    <!-- Real Hardware Status (Initially hidden) -->
+    <div class="status-badge hardware" id="hardwareStatus" style="display:none; border-color:var(--green); color:var(--green);">
+      <span class="status-dot green pulse"></span>
+      <span style="font-weight:800; letter-spacing:0.5px;">LIVE HARDWARE</span>
     </div>
 
     <!-- Simulation Clock -->
@@ -73,6 +82,10 @@
   <div class="nav-tab" id="tab-schedule" onclick="switchTab('schedule')">
     <i class="fa-solid fa-calendar-check tab-icon"></i>
     <span class="tab-label">Schedule</span>
+  </div>
+  <div class="nav-tab" id="tab-inventory" onclick="switchTab('inventory')">
+    <i class="fa-solid fa-box-open tab-icon"></i>
+    <span class="tab-label">Inventory</span>
   </div>
   <div class="nav-tab" id="tab-analytics" onclick="switchTab('analytics')">
     <i class="fa-solid fa-chart-line tab-icon"></i>
@@ -371,9 +384,9 @@
         </div>
 
         <!-- Next Dose Info -->
-        <div style="background:linear-gradient(135deg,rgba(0,229,255,0.05),rgba(168,85,247,0.05));border:1px solid var(--border);border-radius:var(--r-lg);padding:16px 18px;">
-          <div style="font-size:0.68rem;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:10px;font-family:'JetBrains Mono',monospace;">
-            <i class="fa-solid fa-clock" style="margin-right:6px;color:var(--cyan)"></i>
+        <div class="next-dose-card">
+          <div class="next-dose-label">
+            <i class="fa-solid fa-clock"></i>
             Next Scheduled Dose
           </div>
           <div id="nextDoseInfo" style="font-size:0.9rem;color:var(--text-secondary)">Loading...</div>
@@ -409,12 +422,12 @@
       <div class="add-form-card">
         <div class="form-title">
           <i class="fa-solid fa-plus-circle" style="color:var(--cyan)"></i>
-          Add Medicine
+          Add Dose Group
         </div>
         <form onsubmit="submitScheduleForm(event)" id="scheduleForm">
           <div class="form-group">
-            <label class="form-label">Medicine Name &amp; Dose</label>
-            <input class="form-input" id="fMedName" type="text" placeholder="e.g. Metformin 500mg" required />
+            <label class="form-label">Dose Group Name</label>
+            <input class="form-input" id="fDoseName" type="text" placeholder="e.g. Lunch Dose" required />
           </div>
           <div class="form-row">
             <div class="form-group">
@@ -426,8 +439,22 @@
               <input class="form-input" id="fMinute" type="number" min="0" max="59" placeholder="0" required />
             </div>
           </div>
+          
+          <div id="medicineListContainer" style="margin-top:16px;">
+            <label class="form-label">Select Medications for this Dose</label>
+            <div class="medicine-entry" style="display:flex; gap:8px; margin-bottom:8px;">
+               <select class="form-input med-slot opt-slot" style="flex:3;" required>
+                 <!-- Dynamically populated via JS `renderSlotOptions` -->
+               </select>
+               <input class="form-input med-qty" type="number" min="1" max="5" value="1" title="Quantity" style="flex:1;" />
+            </div>
+          </div>
+          <button type="button" class="btn btn-ghost" style="width:100%; margin-bottom:12px; font-size:0.8rem;" onclick="addMedicineField()">
+            <i class="fa-solid fa-plus"></i> Add Another Pill to this Group
+          </button>
+
           <div class="form-group">
-            <label class="form-label">Indicator Color</label>
+            <label class="form-label">Group Color</label>
             <div class="color-picker-row" id="colorPicker">
               <div class="color-dot selected" style="background:#00e5ff"  onclick="selectColor('#00e5ff', this)"></div>
               <div class="color-dot"          style="background:#a855f7"  onclick="selectColor('#a855f7', this)"></div>
@@ -438,7 +465,7 @@
             </div>
           </div>
           <button type="submit" class="btn btn-primary" style="width:100%;margin-top:4px;">
-            <i class="fa-solid fa-plus"></i> Add to Schedule
+            <i class="fa-solid fa-plus"></i> Schedule Dose Group
           </button>
         </form>
       </div>
@@ -574,6 +601,23 @@
     </div>
   </div><!-- /page-logs -->
 
+  <!-- ─────────────────────────────────────────────────────────
+       PAGE 5: INVENTORY CONFIGURATION
+       ───────────────────────────────────────────────────────── -->
+  <div class="page" id="page-inventory">
+    <div class="page-header">
+      <h1 class="page-h1">
+        <i class="fa-solid fa-box-open"></i>
+        Compartment Inventory
+      </h1>
+      <p class="page-subtitle">Define the physical contents of slots 1–6 in your dispenser carousel.</p>
+    </div>
+    
+    <div class="inventory-grid" id="inventoryGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px;">
+      <!-- Slots populated dynamically -->
+    </div>
+  </div><!-- /page-inventory -->
+
 </div><!-- /main-content -->
 
 
@@ -596,6 +640,39 @@
         <i class="fa-solid fa-pills"></i> Load Pills
       </button>
     </div>
+  </div>
+</div>
+
+<!-- Edit Slot Modal for Inventory -->
+<div class="modal-overlay" id="editSlotModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title">⚙️ Configure Compartment <span id="eSlotNum">1</span></div>
+      <button type="button" class="modal-close" onclick="closeEditSlotModal()"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <form onsubmit="submitEditSlotForm(event)">
+      <input type="hidden" id="eSlotId" />
+      <div class="form-group">
+        <label class="form-label">Medicine Name</label>
+        <input class="form-input" id="eSlotName" type="text" placeholder="e.g. Vitamin D3" required />
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Total Pills in Stock</label>
+          <input class="form-input" id="eSlotQty" type="number" min="0" max="100" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Pill Color</label>
+          <input class="form-input" id="eSlotColor" type="color" required />
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:20px;">
+        <button type="button" class="btn btn-ghost" style="flex:1" onclick="closeEditSlotModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary" style="flex:2">
+          <i class="fa-solid fa-save"></i> Save Slot config
+        </button>
+      </div>
+    </form>
   </div>
 </div>
 
